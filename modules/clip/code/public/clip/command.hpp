@@ -26,14 +26,21 @@ public:
 };
 
 template <typename T>
-    requires((std::integral<T> && !std::same_as<T, bool>) || std::floating_point<T>)
+concept Number = (std::same_as<T, char> || std::same_as<T, signed char> || std::same_as<T, unsigned char> ||
+                  std::same_as<T, short> || std::same_as<T, unsigned short> || std::same_as<T, int> ||
+                  std::same_as<T, unsigned int> || std::same_as<T, long> || std::same_as<T, unsigned long> ||
+                  std::same_as<T, long long> || std::same_as<T, unsigned long long> || std::same_as<T, float> ||
+                  std::same_as<T, double> || std::same_as<T, long double>) &&
+                 requires(const char* p, T& value) { std::from_chars(p, p, value); };
+
+template <Number T>
 [[nodiscard]] T ParseNumber(
     std::string_view text,
     std::string_view name,
     T minimum = std::numeric_limits<T>::lowest(),
     T maximum = std::numeric_limits<T>::max())
 {
-    if (minimum > maximum) throw std::invalid_argument("Invalid numeric bounds for " + std::string(name));
+    if (!(minimum <= maximum)) throw std::invalid_argument("Invalid numeric bounds for " + std::string(name));
     T value{};
     if (!text.empty())
     {
@@ -61,6 +68,7 @@ class Result
 {
 public:
     std::string command;
+    std::vector<std::string> path;
     std::string help;
     std::map<std::string, Result, std::less<>> namespaces;
 
@@ -141,6 +149,12 @@ public:
         if (!group.name_.starts_with("--") || group.name_.size() == 2 || group.name_ == "--help" ||
             Find(options_, group.name_) || FindNamespace(group.name_) || !group.namespaces_.empty())
             throw std::invalid_argument("Invalid or duplicate namespace " + group.name_);
+        group.CheckMarker(group.name_);
+        for (const auto& existing : namespaces_)
+        {
+            existing.CheckMarker(group.name_);
+            group.CheckMarker(existing.name_);
+        }
         namespaces_.push_back(std::move(group));
         return *this;
     }
@@ -149,7 +163,7 @@ public:
 
     [[nodiscard]] Result Parse(std::span<const std::string_view> args) const
     {
-        if (namespaces_.empty()) return ParseCommand(args);
+        std::string missing;
         const auto boundary = [&](std::span<const std::string_view> tokens)
         {
             for (std::size_t i = 0; i < tokens.size(); ++i)
@@ -159,8 +173,8 @@ public:
             }
             return tokens.size();
         };
-        const auto count = boundary(args);
-        auto result = ParseCommand(args.first(count));
+        const auto count = namespaces_.empty() ? args.size() : boundary(args);
+        auto result = ParseCommand(args.first(count), missing);
         args = args.subspan(count);
         while (!args.empty())
         {
@@ -169,17 +183,26 @@ public:
                 throw ParseError(group.name_ + " was specified more than once");
             args = args.subspan(1);
             const auto size = boundary(args);
-            auto section = group.ParseCommand(args.first(size));
+            auto section = group.ParseCommand(args.first(size), missing);
             if (!section.help.empty()) result.help += section.help;
             result.namespaces.emplace(group.name_, std::move(section));
             args = args.subspan(size);
         }
+        if (result.help.empty() && !missing.empty()) throw ParseError(missing);
         return result;
     }
 
 private:
-    [[nodiscard]] Result ParseCommand(std::span<const std::string_view> args) const
+    void CheckMarker(std::string_view marker) const
     {
+        if (Find(options_, marker))
+            throw std::invalid_argument("Option conflicts with namespace " + std::string(marker));
+        for (const auto& child : commands_) child.CheckMarker(marker);
+    }
+
+    [[nodiscard]] Result ParseCommand(std::span<const std::string_view> args, std::string& missing) const
+    {
+        Result result;
         const Command* selected = this;
         std::string path = name_;
         bool help = false;
@@ -204,10 +227,10 @@ private:
             }
             selected = selected->FindCommand(token);
             if (!selected) throw ParseError("Unknown command '" + std::string(token) + "'. Try " + path + " help");
+            result.path.push_back(selected->name_);
             path += " ";
             path += token;
         }
-        Result result;
         result.command = selected->name_;
         if (help || (args.size() == 1 && args.front() == "--help"))
         {
@@ -215,13 +238,16 @@ private:
             result.help = selected->Help(path);
             return result;
         }
-        selected->ParseParameters(args, result, path);
+        const auto count = selected->ParseParameters(args, result, path);
+        const auto& positionals = selected->positionals_;
+        if (missing.empty() && count < positionals.size() && positionals[count].required)
+            missing = path + " requires " + positionals[count].name;
         return result;
     }
 
     static void CheckName(std::string_view name)
     {
-        if (name.empty() || name.find_first_of(" \t\r\n=") != name.npos)
+        if (name.empty() || name.find_first_of(" \t\r\n\v\f=") != name.npos || name.find('\0') != name.npos)
             throw std::invalid_argument("Invalid name '" + std::string(name) + "'");
     }
 
@@ -259,7 +285,8 @@ private:
         return it == commands_.end() ? nullptr : &*it;
     }
 
-    void ParseParameters(std::span<const std::string_view> args, Result& result, const std::string& path) const
+    [[nodiscard]] std::size_t
+    ParseParameters(std::span<const std::string_view> args, Result& result, const std::string& path) const
     {
         std::size_t position = 0;
         bool positional_only = false;
@@ -306,8 +333,7 @@ private:
             }
             result.values_.emplace(option->name, value);
         }
-        if (position < positionals_.size() && positionals_[position].required)
-            throw ParseError(path + " requires " + positionals_[position].name);
+        return position;
     }
 
     [[nodiscard]] std::string Help(const std::string& path) const
