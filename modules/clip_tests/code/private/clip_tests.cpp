@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 #include "clip/command.hpp"
@@ -85,6 +86,23 @@ void TestCommands()
     Reject<std::invalid_argument>([] { (void)clip::Arguments(2, nullptr); }, "argument");
 }
 
+void TestRoutes()
+{
+    clip::Result result;
+    {
+        clip::Command app("tool");
+        app.AddCommand(clip::Command("scene").AddCommand(clip::Command("inspect")))
+            .AddCommand(clip::Command("asset").AddCommand(clip::Command("inspect")));
+        std::string parent = "scene";
+        const std::string_view args[] = {parent, "inspect"};
+        result = app.Parse(args);
+        const std::string_view other[] = {"asset", "inspect", "--help"};
+        const auto help = app.Parse(other);
+        Check(help.command == "inspect" && help.path == std::vector<std::string>{"asset", "inspect"}, "help route");
+    }
+    Check(result.command == "inspect" && result.path == std::vector<std::string>{"scene", "inspect"}, "owned route");
+}
+
 void TestNamespaces()
 {
     clip::Command app("tool");
@@ -123,8 +141,52 @@ void TestNamespaces()
     Reject<std::invalid_argument>([&] { app.AddNamespace(clip::Command("--help")); }, "--help");
 }
 
+void TestScopedHelp()
+{
+    clip::Command app("tool");
+    app.Positional("FILE")
+        .Option("--jobs", "N")
+        .AddNamespace(clip::Command("--engine").AddCommand(clip::Command("run").Positional("CONFIG")))
+        .AddNamespace(clip::Command("--log").Positional("OUTPUT"));
+    const auto parse = [&](std::initializer_list<std::string_view> args)
+    {
+        return app.Parse(std::span{args.begin(), args.size()});
+    };
+    const auto help = parse({"--engine", "help", "run"});
+    Check(help.help.find("--engine run CONFIG") != std::string::npos, "required arguments blocked scoped help");
+    Check(help.help == parse({"--engine", "run", "--help"}).help, "scoped help forms differ");
+    Check(
+        help.path.empty() && help.namespaces.at("--engine").path == std::vector<std::string>{"run"},
+        "namespace route");
+    Check(!parse({"--log", "--engine", "--help"}).help.empty(), "another namespace blocked help");
+    Check(parse({"--", "--help"}).Get("FILE") == "--help", "literal help was interpreted");
+    Reject([&] { parse({"--engine", "run", "cfg"}); }, "requires FILE");
+    Reject([&] { parse({"file", "--engine", "run"}); }, "requires CONFIG");
+    Reject([&] { parse({"--jobs", "--engine", "--help"}); }, "requires a value");
+    Reject([&] { parse({"--bad", "--engine", "--help"}); }, "--bad");
+    Reject([&] { parse({"--engine", "--help", "--engine", "run"}); }, "more than once");
+}
+
+void TestDeclarations()
+{
+    Reject<std::invalid_argument>([] { clip::Command("bad\vname"); }, "Invalid name");
+    Reject<std::invalid_argument>([] { clip::Command("tool").Flag(std::string("--a\0b", 5)); }, "Invalid name");
+    Reject<std::invalid_argument>(
+        [] { clip::Command("tool").AddNamespace(clip::Command("--log").Flag("--log")); },
+        "--log");
+    const auto engine = clip::Command("--engine").AddCommand(clip::Command("run").Option("--log", "FILE"));
+    const clip::Command log("--log");
+    Reject<std::invalid_argument>([&] { clip::Command("tool").AddNamespace(engine).AddNamespace(log); }, "--log");
+    Reject<std::invalid_argument>([&] { clip::Command("tool").AddNamespace(log).AddNamespace(engine); }, "--log");
+}
+
 void TestValues()
 {
+    static_assert(clip::Number<std::uint8_t> && clip::Number<double>);
+    static_assert(!clip::Number<bool> && !clip::Number<wchar_t> && !clip::Number<char16_t> && !clip::Number<const int>);
+    Reject<std::invalid_argument>(
+        [] { (void)clip::ParseNumber<double>("1", "rate", std::numeric_limits<double>::quiet_NaN()); },
+        "bounds");
     Check(clip::ParseNumber<int>("-3", "n") == -3, "signed number");
     Check(clip::ParseNumber<double>("1.5e2", "n") > 149.99, "exponent");
     Check(clip::ParseNumber<std::uint8_t>("10", "n", 0, 10) == 10, "inclusive range");
@@ -146,7 +208,10 @@ void TestValues()
 int main()
 {
     TestCommands();
+    TestRoutes();
     TestNamespaces();
+    TestScopedHelp();
+    TestDeclarations();
     TestValues();
     std::cout << "CLI tests passed\n";
 }

@@ -68,12 +68,15 @@ For `tool --size 4 --render draw --size 640x480`, `args.Get("--size")` returns
 `4` and `args.namespaces.at("--render").Get("--size")` returns `640x480`.
 A namespace may occur once. Root options precede all namespaces. Each group
 ends at the next registered marker. After `--`, markers are literal arguments.
+A namespace marker cannot also be an option in any group or its subcommands.
 Register namespaces on the root command alongside parameters. Put any
 subcommands inside the namespaces.
 
 Print `args.help` and exit when it is non-empty. `tool --help` lists root
 parameters and all namespaces. `tool --render --help` lists rendering commands,
-and `tool --render draw --help` gives the options for drawing.
+and `tool --render draw --help` gives the options for drawing. Help can be
+requested without supplying required positional arguments in any group.
+Malformed options, unknown commands and repeated markers still produce errors.
 
 ## Arguments and results
 
@@ -94,7 +97,11 @@ and `tool --render draw --help` gives the options for drawing.
 - `help [COMMAND]` lists commands or describes a subcommand. A command accepts
   `--help` on its own. The caller decides where to display the returned text.
 - Each parse returns an independent result with the selected command name and owned
-  argument strings. `Get` returns an optional view valid while the result is alive
+  argument strings. `command` is the selected name. `path` owns the sequence of
+  subcommand names, excluding the application or namespace marker. For
+  `tool scene inspect`, the path is `{"scene", "inspect"}` and the command is
+  `"inspect"`. A command with no subcommand selected has an empty path.
+  `Get` returns an optional view valid while the result is alive
   and unchanged. Use `Contains` to test presence, including flags.
 - `ParseNumber<T>(text, name, minimum, maximum)` accepts finite numbers in the
   inclusive range, which defaults to the type's limits. Conversion must consume
