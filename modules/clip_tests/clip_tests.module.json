@@ -1,0 +1,7 @@
+{
+    "ModuleType": "Executable",
+    "Dependencies": {
+        "Public": [],
+        "Private": ["clip"]
+    }
+}

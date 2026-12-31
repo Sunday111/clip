@@ -1,0 +1,17 @@
+{
+    "name": "clip",
+    "default_configuration": {
+        "build_dir": "build",
+        "build_targets": [
+            "clip_tests"
+        ],
+        "run_target": "clip_tests",
+        "yae-toolchain": {
+            "compiler": "clang",
+            "linker": "ld"
+        }
+    },
+    "cpp": {
+        "standard": "20"
+    }
+}
