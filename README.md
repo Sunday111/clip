@@ -125,5 +125,11 @@ With YAE, declare the package in the project's package dependencies:
 {"link": "https://github.com/Sunday111/clip main", "packages": ["clip"]}
 ```
 
-Add `clip` to the consuming module's dependencies. From this checkout, run
-`yae run clip_tests` to build and execute the same tests.
+Add `clip` to the consuming module's dependencies. To run this repository's tests with YAE,
+create a locked workspace from a clean checkout and run the tests in its project worktree.
+
+```sh
+yae workspace create ../clip-workspace --project_dir "$PWD" --locked
+cd ../clip-workspace/clip
+yae run --frozen clip_tests
+```
