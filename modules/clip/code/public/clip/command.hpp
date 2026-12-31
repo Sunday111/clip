@@ -98,12 +98,18 @@ public:
     Command& Option(std::string name, std::string label, std::string description = {})
     {
         if (label.empty()) throw std::invalid_argument("Missing value label for " + name);
-        return AddOption(std::move(name), std::move(label), std::move(description));
+        return AddOption(std::move(name), std::move(label), std::move(description), true);
+    }
+
+    Command& OptionalValue(std::string name, std::string label, std::string description = {})
+    {
+        if (label.empty()) throw std::invalid_argument("Missing value label for " + name);
+        return AddOption(std::move(name), std::move(label), std::move(description), false);
     }
 
     Command& Flag(std::string name, std::string description = {})
     {
-        return AddOption(std::move(name), {}, std::move(description));
+        return AddOption(std::move(name), {}, std::move(description), false);
     }
 
     Command& Positional(std::string name, bool required = true)
@@ -183,13 +189,13 @@ private:
         if (!commands_.empty()) throw std::invalid_argument("Cannot mix parameters and subcommands on " + name_);
     }
 
-    Command& AddOption(std::string name, std::string label, std::string description)
+    Command& AddOption(std::string name, std::string label, std::string description, bool required)
     {
         CheckLeaf();
         CheckName(name);
         if (!name.starts_with("--") || name.size() == 2 || name == "--help" || Find(options_, name))
             throw std::invalid_argument("Invalid or duplicate option " + name);
-        options_.push_back({std::move(name), std::move(label), std::move(description)});
+        options_.push_back({std::move(name), std::move(label), std::move(description), required});
         return *this;
     }
 
@@ -235,11 +241,15 @@ private:
             {
                 if (split != token.npos) throw ParseError(option->name + " does not take a value");
             }
+            else if (split == token.npos && (args.empty() || args.front().starts_with("--")))
+            {
+                if (option->required) throw ParseError(option->name + " requires a value");
+            }
             else
             {
                 if (split != token.npos)
                     value = token.substr(split + 1);
-                else if (!args.empty())
+                else
                 {
                     value = args.front();
                     args = args.subspan(1);
@@ -265,7 +275,7 @@ private:
         for (const auto& option : options_)
         {
             text += "  " + option.name;
-            if (!option.label.empty()) text += " " + option.label;
+            if (!option.label.empty()) text += option.required ? " " + option.label : " [" + option.label + "]";
             if (!option.description.empty()) text += "  " + option.description;
             text += "\n";
         }

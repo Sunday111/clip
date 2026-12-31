@@ -31,6 +31,7 @@ void TestCommands()
 {
     clip::Command copy("copy", "Copy a file");
     copy.Positional("SOURCE").Positional("DEST", false).Flag("--force").Option("--jobs", "N", "Worker count");
+    copy.OptionalValue("--log", "FILE");
     clip::Command tool("tool");
     tool.AddCommand(copy).AddCommand(clip::Command("list"));
     const auto parse = [&](std::initializer_list<std::string_view> args)
@@ -41,6 +42,14 @@ void TestCommands()
     Check(result.command == "copy" && result.help.empty(), "command selection");
     Check(result.Get("SOURCE") == "in" && result.Get("DEST") == "out", "positional order");
     Check(result.Get("--jobs") == "3" && result.Contains("--force"), "flag and joined option");
+    Check(!result.Get("--log"), "omitted option gained a value");
+    const auto bare = parse({"copy", "in", "--log", "--force"});
+    Check(bare.Get("--log") == "" && bare.Contains("--force"), "optional value consumed another option");
+    Check(parse({"copy", "in", "--log"}).Get("--log") == "", "bare trailing option");
+    Check(parse({"copy", "in", "--log=out"}).Get("--log") == "out", "joined optional value");
+    Check(parse({"copy", "in", "--log", "out"}).Get("--log") == "out", "separate optional value");
+    Reject([&] { parse({"copy", "in", "--log="}); }, "--log");
+    Reject([&] { parse({"copy", "in", "--log", "--log"}); }, "--log");
     const auto other = parse({"copy", "--jobs", "-4", "--", "--source"});
     Check(!other.Get("DEST") && !other.Contains("--force"), "state leaked between parses");
     Check(other.Get("SOURCE") == "--source" && other.Get("--jobs") == "-4", "option delimiter");
@@ -50,6 +59,7 @@ void TestCommands()
         help == parse({"copy", "--help"}).help && help.find("SOURCE [DEST]") != std::string::npos &&
             help.find("--jobs N  Worker count") != std::string::npos,
         "contextual help");
+    Check(help.find("--log [FILE]") != std::string::npos, "optional value missing from help");
     const char* argv[] = {"program", "src", "--force"};
     Check(copy.Parse(3, argv).Get("SOURCE") == "src", "argv handling");
     clip::Command root("root");

@@ -62,6 +62,10 @@ c++ -std=c++20 -Imodules/clip/code/public main.cpp -o tool
 - Long options take a non-empty value as `--name value` or `--name=value`.
   Values beginning with `--` are reserved. Flags take no value. Each option or flag
   can occur once. The value label is displayed in help.
+- `OptionalValue("--log", "FILE")` accepts a bare `--log` as well as `--log FILE`
+  and `--log=FILE`. A bare option returns an empty view from `Get`. An absent
+  option returns `std::nullopt`. A following token that starts with `--` is
+  left for the parser. Place positional arguments before a bare option.
 - `help [COMMAND]` lists commands or describes a subcommand. A command accepts
   `--help` on its own. The caller decides where to display the returned text.
 - Each parse returns an independent result with the selected command name and owned
