@@ -33,9 +33,16 @@ jobs:
           repository: Sunday111/yae
           path: yae
       - uses: astral-sh/setup-uv@v5
-      - run: >
-          uv run --project yae yae build --project_dir project
-          --cloned_repositories_dir "$GITHUB_WORKSPACE/.yae-repos" clip_tests
-      - run: >
-          uv run --project yae yae run --project_dir project
-          --cloned_repositories_dir "$GITHUB_WORKSPACE/.yae-repos" clip_tests
+      - name: Create locked workspace
+        run: |
+          export YAE_DATA_DIR="$GITHUB_WORKSPACE/.yae-data"
+          echo "YAE_DATA_DIR=$YAE_DATA_DIR" >> "$GITHUB_ENV"
+          ./yae/yae workspace create "$GITHUB_WORKSPACE/ws" --project_dir "$GITHUB_WORKSPACE/project" --locked
+
+      - name: Build tests
+        working-directory: ws/clip
+        run: '"$GITHUB_WORKSPACE/yae/yae" build --frozen clip_tests'
+
+      - name: Run tests
+        working-directory: ws/clip
+        run: '"$GITHUB_WORKSPACE/yae/yae" run --frozen clip_tests'
