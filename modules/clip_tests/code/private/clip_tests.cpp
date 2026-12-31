@@ -85,6 +85,44 @@ void TestCommands()
     Reject<std::invalid_argument>([] { (void)clip::Arguments(2, nullptr); }, "argument");
 }
 
+void TestNamespaces()
+{
+    clip::Command app("tool");
+    clip::Command engine("--engine");
+    engine.AddCommand(clip::Command("run", "Render frames").Option("--size", "WIDTHxHEIGHT"));
+    app.Option("--size", "COUNT")
+        .Positional("FILE", false)
+        .AddNamespace(engine)
+        .AddNamespace(clip::Command("--log").Flag("--verbose"));
+    const auto parse = [&](std::initializer_list<std::string_view> args)
+    {
+        return app.Parse(std::span{args.begin(), args.size()});
+    };
+    const auto help = parse({"--help"}).help;
+    for (auto text : {"tool", "--size COUNT", "--engine run", "Render frames", "--log", "--verbose"})
+        Check(help.find(text) != std::string::npos, "incomplete combined help");
+    const auto scoped = parse({"--engine", "run", "--help"}).help;
+    Check(
+        scoped.find("--size WIDTHxHEIGHT") != std::string::npos && scoped.find("COUNT") == std::string::npos,
+        "namespace help leaked application options");
+    Check(scoped == parse({"--engine", "help", "run"}).help, "namespace help forms disagree");
+    const auto result = parse({"--size=4", "--log", "--verbose", "--engine", "run", "--size", "6x8"});
+    Check(
+        result.Get("--size") == "4" && result.namespaces.at("--engine").Get("--size") == "6x8" &&
+            result.namespaces.at("--log").Contains("--verbose"),
+        "namespace values crossed boundaries");
+    Check(parse({}).namespaces.empty(), "absent namespace created a result");
+    Check(parse({"--", "--engine"}).Get("FILE") == "--engine", "literal namespace not preserved");
+    Reject([&] { parse({"--engine"}); }, "command");
+    Reject([&] { parse({"--log", "--log"}); }, "--log");
+    Reject([&] { parse({"--size", "--engine", "run"}); }, "--size");
+    Reject([&] { parse({"--log", "--size=1"}); }, "--size");
+    Reject<std::invalid_argument>([&] { app.AddNamespace(engine); }, "--engine");
+    Reject<std::invalid_argument>([&] { app.Flag("--engine"); }, "--engine");
+    Reject<std::invalid_argument>([&] { app.AddNamespace(clip::Command("--size")); }, "--size");
+    Reject<std::invalid_argument>([&] { app.AddNamespace(clip::Command("--help")); }, "--help");
+}
+
 void TestValues()
 {
     Check(clip::ParseNumber<int>("-3", "n") == -3, "signed number");
@@ -108,6 +146,7 @@ void TestValues()
 int main()
 {
     TestCommands();
+    TestNamespaces();
     TestValues();
     std::cout << "CLI tests passed\n";
 }

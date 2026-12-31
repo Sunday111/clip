@@ -50,6 +50,31 @@ c++ -std=c++20 -Imodules/clip/code/public main.cpp -o tool
 ./tool copy input.txt output.txt --jobs=4 --force
 ```
 
+## Namespaces
+
+Use `AddNamespace` to combine options from independently configured modules. Each
+namespace starts with a distinct long option and can have its own subcommands.
+
+```cpp
+clip::Command tool("tool");
+tool.Option("--size", "COUNT");
+clip::Command renderer("--render");
+renderer.AddCommand(clip::Command("draw", "Draw an image").Option("--size", "WIDTHxHEIGHT"));
+tool.AddNamespace(std::move(renderer));
+const auto args = tool.Parse(argc, argv);
+```
+
+For `tool --size 4 --render draw --size 640x480`, `args.Get("--size")` returns
+`4` and `args.namespaces.at("--render").Get("--size")` returns `640x480`.
+A namespace may occur once. Root options precede all namespaces. Each group
+ends at the next registered marker. After `--`, markers are literal arguments.
+Register namespaces on the root command alongside parameters. Put any
+subcommands inside the namespaces.
+
+Print `args.help` and exit when it is non-empty. `tool --help` lists root
+parameters and all namespaces. `tool --render --help` lists rendering commands,
+and `tool --render draw --help` gives the options for drawing.
+
 ## Arguments and results
 
 - A command accepts either subcommands or parameters. Parse a single command
