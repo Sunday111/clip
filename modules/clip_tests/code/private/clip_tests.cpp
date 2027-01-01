@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdint>
 #include <initializer_list>
 #include <iostream>
@@ -61,11 +62,11 @@ void TestCommands()
             help.find("--jobs N  Worker count") != std::string::npos,
         "contextual help");
     Check(help.find("--log [FILE]") != std::string::npos, "optional value missing from help");
-    const char* argv[] = {"program", "src", "--force"};
-    Check(copy.Parse(3, argv).Get("SOURCE") == "src", "argv handling");
+    const std::array argv = {"program", "src", "--force"};
+    Check(copy.Parse(3, argv.data()).Get("SOURCE") == "src", "argv handling");
     clip::Command root("root");
     root.AddCommand(tool);
-    const std::string_view nested[] = {"help", "tool", "copy"};
+    const std::array<std::string_view, 3> nested{"help", "tool", "copy"};
     Check(root.Parse(nested).help.find("root tool copy") != std::string::npos, "nested help");
     Reject([&] { parse({}); }, "command");
     Reject([&] { parse({"missing"}); }, "missing");
@@ -94,9 +95,9 @@ void TestRoutes()
         app.AddCommand(clip::Command("scene").AddCommand(clip::Command("inspect")))
             .AddCommand(clip::Command("asset").AddCommand(clip::Command("inspect")));
         std::string parent = "scene";
-        const std::string_view args[] = {parent, "inspect"};
+        const std::array<std::string_view, 2> args{parent, "inspect"};
         result = app.Parse(args);
-        const std::string_view other[] = {"asset", "inspect", "--help"};
+        const std::array<std::string_view, 3> other{"asset", "inspect", "--help"};
         const auto help = app.Parse(other);
         Check(help.command == "inspect" && help.path == std::vector<std::string>{"asset", "inspect"}, "help route");
     }
@@ -118,7 +119,9 @@ void TestNamespaces()
     };
     const auto help = parse({"--help"}).help;
     for (auto text : {"tool", "--size COUNT", "--engine run", "Render frames", "--log", "--verbose"})
+    {
         Check(help.find(text) != std::string::npos, "incomplete combined help");
+    }
     const auto scoped = parse({"--engine", "run", "--help"}).help;
     Check(
         scoped.find("--size WIDTHxHEIGHT") != std::string::npos && scoped.find("COUNT") == std::string::npos,
@@ -191,15 +194,19 @@ void TestValues()
     Check(clip::ParseNumber<double>("1.5e2", "n") > 149.99, "exponent");
     Check(clip::ParseNumber<std::uint8_t>("10", "n", 0, 10) == 10, "inclusive range");
     for (auto value : {"", " 1", "1x", "-1", "256"})
+    {
         Reject([&] { (void)clip::ParseNumber<std::uint8_t>(value, "count"); }, "count");
+    }
     for (auto value : {"nan", "inf", "-inf", "1e9999", "3.1s"})
+    {
         Reject([&] { (void)clip::ParseNumber<double>(value, "rate"); }, "rate");
+    }
     Reject([] { (void)clip::ParseNumber<int>("0", "jobs", 1); }, "jobs");
     Reject([] { (void)clip::ParseNumber<int>("11", "level", 0, 10); }, "level");
     clip::Result result;
     {
         std::string temporary = "owned";
-        const std::string_view args[] = {temporary};
+        const std::array<std::string_view, 1> args{temporary};
         result = clip::Command("tool").Positional("FILE").Parse(args);
     }
     Check(result.Get("FILE") == "owned", "dangling argument");
